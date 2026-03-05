@@ -1,0 +1,89 @@
+/* .container {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 32px 16px;
+} */
+
+.container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 4.8rem auto;
+    min-width: 20rem;
+    max-width: 50rem;
+    gap: 3.2rem
+}
+
+.title {
+  font-size: 28px;
+  text-align: center;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+}
+
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 12px 16px;
+  background: #1e1e1e;
+  border-radius: 11px;
+}
+
+.polish {
+  font-size: 1.8rem;
+}
+
+.english {
+  font-size: 1.8rem;
+  font-weight: 600;
+
+}
+
+.button {
+  width: 100%;
+  padding: 14px;
+  font-size: 16px;
+  border-radius: 10px;
+  border: none;
+  cursor: pointer;
+  background: #4f46e5;
+  color: white;
+}
+
+.message {
+    font-size: 1.8rem;
+}
+
+.filters {
+  display: flex;
+  gap: 12px;
+  list-style: none;
+}
+
+.filterButton {
+  padding: 1rem 1.6rem;
+  border-radius: 9px;
+  border: 1px solid #ccc;
+  background: var(--color-dark--0);
+  color: #fff;
+  cursor: pointer;
+}
+
+.filterButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.active {
+  background: var(--color-dark--1);
+  color: white;
+  border-color: #222;
+}

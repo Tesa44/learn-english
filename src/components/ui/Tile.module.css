@@ -1,0 +1,18 @@
+.tile {
+    padding: 2rem;
+    border-radius: 11px;
+    background-color: #222;
+    color: #fff;
+    cursor: pointer;
+    text-align: center;
+    width: 100%;
+}
+
+.tile h2 {
+    font-size: 2rem;
+}
+
+.tile p {
+    font-size: 1.8rem
+}
+
