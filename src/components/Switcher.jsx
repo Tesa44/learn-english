@@ -1,24 +1,24 @@
-import styles from "./switcher.module.css"
+import styles from "./Switcher.module.css"
 import Button from "./ui/Button"
 
-function Switcher({ active, onChange }) {
+function Switcher({ active, onChange, leftLabel = "Left", rightLabel = "Right", leftValue = "left", rightValue = "right" }) {
   return (
     <div className={styles.container}>
       <Button
         type="switch"
-        onClick={() => onChange("left")}
-        isActive={active === "left"}
+        onClick={() => onChange(leftValue)}
+        isActive={active === leftValue}
         
       >
-        Left
+        {leftLabel}
       </Button>
       <Button
         type="switch"
-        onClick={() => onChange("right")}
-        isActive={active === "right"}
+        onClick={() => onChange(rightValue)}
+        isActive={active === rightValue}
         
       >
-        Right
+        {rightLabel}
       </Button>
     </div>
   );

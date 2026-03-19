@@ -1,10 +1,13 @@
 import { openDB } from 'idb'
 
+export const DEFAULT_COLLECTION = 'private'
+
 export type Word = {
   id: string
   polish: string
   english: string
   key: string
+  collection: string
   level: number
   nextReview: number
   createdAt: number
@@ -19,31 +22,71 @@ export type WordPair = {
 const DB_NAME = 'vocab-db'
 const STORE_NAME = 'words'
 
-export const dbPromise = openDB(DB_NAME, 2, {
-  upgrade(db) {
-    if (!db.objectStoreNames.contains(STORE_NAME)) {
-      const store = db.createObjectStore(STORE_NAME, {
-        keyPath: 'id',
-      })
+export const dbPromise = openDB(DB_NAME, 3, {
+  async upgrade(db, _oldVersion, _newVersion, transaction) {
+    let store
 
+    if (!db.objectStoreNames.contains(STORE_NAME)) {
+      store = db.createObjectStore(STORE_NAME, { keyPath: 'id' })
+    } else {
+      store = transaction.objectStore(STORE_NAME)
+    }
+
+    if (!store.indexNames.contains('key')) {
       store.createIndex('key', 'key', { unique: true })
+    }
+    if (!store.indexNames.contains('nextReview')) {
       store.createIndex('nextReview', 'nextReview')
+    }
+    if (!store.indexNames.contains('level')) {
       store.createIndex('level', 'level')
+    }
+    if (!store.indexNames.contains('collection')) {
+      store.createIndex('collection', 'collection')
+    }
+
+    // Backward compatibility for existing rows before `collection` existed.
+    let cursor = await store.openCursor()
+    while (cursor) {
+      const value = cursor.value
+      const collection = normalizeCollection(value.collection)
+      const key = makeKey(value.polish, value.english, collection)
+
+      if (value.collection !== collection || value.key !== key) {
+        await cursor.update({
+          ...value,
+          collection,
+          key,
+        })
+      }
+      cursor = await cursor.continue()
     }
   },
 })
 
-function makeKey(polish: string, english: string) {
-  return `${polish.trim().toLowerCase()}|${english.trim().toLowerCase()}`
+function normalizeCollection(collection?: string) {
+  return collection?.trim() || DEFAULT_COLLECTION
+}
+
+function makeKey(polish: string, english: string, collection = DEFAULT_COLLECTION) {
+  return `${normalizeCollection(collection)}|${polish.trim().toLowerCase()}|${english.trim().toLowerCase()}`
+}
+
+function withDefaultCollection(word: Omit<Word, 'collection'> & { collection?: string }) {
+  return {
+    ...word,
+    collection: normalizeCollection(word.collection),
+  }
 }
 
 
-export async function addWord(polish: string, english: string) {
+export async function addWord(polish: string, english: string, collection = DEFAULT_COLLECTION) {
   const db = await dbPromise
   const tx = db.transaction(STORE_NAME, 'readwrite')
   const store = tx.objectStore(STORE_NAME)
   const keyIndex = store.index('key')
-  const key = makeKey(polish, english)
+  const normalizedCollection = normalizeCollection(collection)
+  const key = makeKey(polish, english, normalizedCollection)
 
   const existing = await keyIndex.get(key)
 
@@ -56,6 +99,7 @@ export async function addWord(polish: string, english: string) {
     polish: polish.trim(),
     english: english.trim(),
     key,
+    collection: normalizedCollection,
     level: 0,
     nextReview: Date.now(),
     createdAt: Date.now(),
@@ -67,22 +111,29 @@ export async function addWord(polish: string, english: string) {
 }
 
 export async function getAllWords() {
-  const db = await dbPromise
-  return db.getAll(STORE_NAME)
+  return getWordsByDeck(DEFAULT_COLLECTION)
 }
 
-export async function addWordsBatch(pairs: WordPair[]) {
+export async function getWordsByDeck(collection = DEFAULT_COLLECTION) {
+  const db = await dbPromise
+  const normalizedCollection = normalizeCollection(collection)
+  const words = await db.getAllFromIndex(STORE_NAME, 'collection', normalizedCollection)
+  return words.map(withDefaultCollection)
+}
+
+export async function addWordsBatch(pairs: WordPair[], collection = DEFAULT_COLLECTION) {
   const db = await dbPromise
   const tx = db.transaction(STORE_NAME, 'readwrite')
   const store = tx.objectStore(STORE_NAME)
   const keyIndex = store.index('key')
+  const normalizedCollection = normalizeCollection(collection)
 
   const now = Date.now()
   let added = 0
   let skipped = 0
 
   for (const pair of pairs) {
-    const key = makeKey(pair.polish, pair.english)
+    const key = makeKey(pair.polish, pair.english, normalizedCollection)
 
     const existing = await keyIndex.get(key)
 
@@ -96,6 +147,7 @@ export async function addWordsBatch(pairs: WordPair[]) {
       polish: pair.polish,
       english: pair.english,
       key,
+      collection: normalizedCollection,
       level: 0,
       nextReview: now,
       createdAt: now,
@@ -110,11 +162,18 @@ export async function addWordsBatch(pairs: WordPair[]) {
 }
 
 export async function getWordsToReview(num = 0) {
+  return getWordsToReviewByDeck(DEFAULT_COLLECTION, num)
+}
+
+export async function getWordsToReviewByDeck(collection = DEFAULT_COLLECTION, num = 0) {
   const db = await dbPromise
   const now = Date.now()
+  const normalizedCollection = normalizeCollection(collection)
 
-  const all = await db.getAll(STORE_NAME)
-  const filtered = all.filter(w => w.nextReview <= now)
+  const all = await db.getAllFromIndex(STORE_NAME, 'collection', normalizedCollection)
+  const filtered = all
+    .map(withDefaultCollection)
+    .filter(w => w.nextReview <= now)
 
   if (num > 0 && num <= all.length) {
     return filtered.slice(0, num)
@@ -123,11 +182,15 @@ export async function getWordsToReview(num = 0) {
 }
 
 export async function countAllWords() {
+  return countAllWordsByDeck(DEFAULT_COLLECTION)
+}
+
+export async function countAllWordsByDeck(collection = DEFAULT_COLLECTION) {
   const db = await dbPromise
-  const tx = db.transaction(STORE_NAME, 'readwrite')
+  const tx = db.transaction(STORE_NAME, 'readonly')
   const store = tx.objectStore(STORE_NAME)
-  const count = store.count()
-  return count;
+  const count = await store.index('collection').count(normalizeCollection(collection))
+  return count
 }
 
 export async function updateWordsAfterQuiz(words: Word[]) {
@@ -139,7 +202,8 @@ export async function updateWordsAfterQuiz(words: Word[]) {
 
   for (const word of words) {
     await store.put({
-      ...word, 
+      ...word,
+      collection: normalizeCollection(word.collection),
       level: word.level + 1,
       nextReview: now + getNextInterval(word.level + 1),
     })
@@ -158,37 +222,51 @@ function getNextInterval(level: number) {
 
 
 export async function clearStorage() {
+  return clearStorageByDeck(DEFAULT_COLLECTION)
+}
+
+export async function clearStorageByDeck(collection = DEFAULT_COLLECTION) {
   const db = await dbPromise
   const tx = db.transaction(STORE_NAME, 'readwrite')
   const store = tx.objectStore(STORE_NAME)
-
-  store.clear()
+  const normalizedCollection = normalizeCollection(collection)
+  const words = await store.index('collection').getAll(normalizedCollection)
+  for (const word of words) {
+    await store.delete(word.id)
+  }
+  await tx.done
 }
 
 
 export async function resetLevels() {
+  return resetLevelsByDeck(DEFAULT_COLLECTION)
+}
+
+export async function resetLevelsByDeck(collection = DEFAULT_COLLECTION) {
   const db = await dbPromise
-  const all = await db.getAll(STORE_NAME)
+  const normalizedCollection = normalizeCollection(collection)
+  const all = await db.getAllFromIndex(STORE_NAME, 'collection', normalizedCollection)
   const tx = db.transaction(STORE_NAME, 'readwrite')
   const store = tx.objectStore(STORE_NAME)
   const now = Date.now()
 
   for (const word of all) {
     await store.put({
-      ...word, 
+      ...word,
+      collection: normalizeCollection(word.collection),
       level: 0,
       nextReview: now,
-    })  
+    })
   }
 
   await tx.done
 }
 
-export async function deleteWord(key: string) {
+export async function deleteWord(id: string) {
   const db = await dbPromise
   const tx = db.transaction(STORE_NAME, 'readwrite')
   const store = tx.objectStore(STORE_NAME)
-  store.delete(key)
+  store.delete(id)
   await tx.done
-  
+
 }

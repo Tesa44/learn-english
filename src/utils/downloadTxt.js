@@ -1,9 +1,9 @@
-import { getAllWords } from "../services/storage";
+import { getWordsByDeck } from "../services/storage";
 
 const FILENAME = "words.txt"
 
-export async function exportWords() {
-    const all = await getAllWords()
+export async function exportWords(collection) {
+    const all = await getWordsByDeck(collection)
     
     const string = all.map(word => [word.polish, word.english].join(';')).join("\n")
 
